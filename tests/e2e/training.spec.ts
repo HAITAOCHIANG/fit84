@@ -144,6 +144,7 @@ test('修改开始日期前先预览；已有记录保留', async ({ page }) => 
 test('离线重新打开：页面、动作教学和已有数据都在，并可继续打卡', async ({ page, context }) => {
   await start(page)
   await page.getByRole('button', { name: `${SET}标记完成` }).click()
+  await expect(page.getByRole('button', { name: `${SET}已完成，点按撤销` })).toBeVisible() // 显示 ✓ 即已落库
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
   await context.setOffline(true)
   await page.reload()
