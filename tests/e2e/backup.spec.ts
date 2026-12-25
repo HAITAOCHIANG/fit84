@@ -1,0 +1,66 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test } from '@playwright/test'
+import { dump, fill, me, rows, start, tab } from './helpers'
+
+test('导出 → 清除 → 导入，数据完全一致', async ({ page }) => {
+  // 桌面浏览器没有分享面板时走下载；真机走系统分享
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'canShare', { value: undefined }) })
+  await start(page)
+  await page.getByRole('button', { name: '地板卧推第 1 组标记完成' }).click()
+  await page.getByRole('button', { name: '早餐按计划吃了' }).click()
+  await page.getByRole('button', { name: '+250' }).click()
+  await fill(page, '睡眠小时', '8')
+  await expect.poll(() => rows(page, 'sleep')).toHaveLength(1)
+  const a = await dump(page)
+  await me(page, '备份与数据')
+  const dl = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出完整备份（JSON）' }).click()
+  const file = await (await dl).path()
+  const json = JSON.parse(await readFile(file, 'utf8'))
+  expect(json.schemaVersion).toBe(3); expect(JSON.stringify(json)).not.toContain('proxyToken')
+  await page.getByRole('button', { name: '清除全部数据' }).click()
+  await page.getByRole('button', { name: '继续' }).click()
+  await expect(page.getByRole('button', { name: '永久清除' })).toBeDisabled()
+  await page.getByLabel('输入清除以确认').fill('清除')
+  await page.getByRole('button', { name: '永久清除' }).click()
+  await expect.poll(() => rows(page, 'setLogs')).toHaveLength(0)
+  // 清除后回到首次引导，重新开始再恢复
+  await page.reload()
+  await page.getByText('先在浏览器里试用').click()
+  await page.getByRole('button', { name: '下一步' }).click(); await page.getByRole('button', { name: '下一步' }).click(); await page.getByRole('button', { name: '开始', exact: true }).click()
+  await me(page, '备份与数据')
+  await page.getByTestId('restore').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: await readFile(file) })
+  await page.getByRole('button', { name: '覆盖并恢复' }).click()
+  await expect.poll(() => rows(page, 'setLogs')).toHaveLength(1)
+  expect(await dump(page)).toEqual(a)
+})
+test('坏文件被拒绝，现有数据不变', async ({ page }) => {
+  await start(page)
+  await page.getByRole('button', { name: '地板卧推第 1 组标记完成' }).click()
+  await expect.poll(() => rows(page, 'setLogs')).toHaveLength(1)
+  const a = await dump(page)
+  await me(page, '备份与数据')
+  for (const t of ['not json', '{}', '[]', '{"app":"fit84","schemaVersion":99,"data":{}}', '{"app":"other","schemaVersion":3,"data":{}}']) {
+    await page.getByTestId('restore').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(t) })
+    await expect(page.locator('.toast.bad'), t).toBeVisible()
+    await expect(page.getByRole('button', { name: '覆盖并恢复' })).toHaveCount(0)
+    await page.clock.runFor(6000)
+  }
+  expect(await dump(page)).toEqual(a)
+})
+test('CSV 能导出', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'canShare', { value: undefined }) })
+  await start(page)
+  await page.getByRole('button', { name: '地板卧推第 1 组标记完成' }).click()
+  await me(page, '备份与数据')
+  const dl = page.waitForEvent('download'); await page.getByRole('button', { name: '训练', exact: true }).click()
+  expect(await readFile(await (await dl).path(), 'utf8')).toContain('地板卧推')
+})
+test('身体数据：超出范围不能保存；图表用真实记录', async ({ page }) => {
+  await start(page); await tab(page, '进步')
+  await expect(page.getByText('还没有体重记录')).toBeVisible()
+  await page.getByRole('button', { name: '记录测量' }).click()
+  await fill(page, '体重', '7'); await expect(page.locator('dialog').getByRole('button', { name: '保存' })).toBeDisabled()
+  await fill(page, '体重', '74.8'); await page.locator('dialog').getByRole('button', { name: '保存' }).click()
+  await expect(page.locator('.chart-cur')).toContainText('74.8')
+})

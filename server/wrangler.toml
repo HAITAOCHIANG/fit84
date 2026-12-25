@@ -1,0 +1,18 @@
+name = "fit84-coach"
+main = "worker.ts"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# 允许访问的网页来源（只要域名，不要路径）
+ALLOWED_ORIGIN = "https://haitaochiang.github.io"
+
+# 每个 IP 每分钟最多 10 次
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "8401"
+simple = { limit = 10, period = 60 }
+
+# 下面两个是机密，不要写在文件里，用命令设置：
+#   npx wrangler@4 secret put ANTHROPIC_API_KEY
+#   npx wrangler@4 secret put APP_TOKEN
